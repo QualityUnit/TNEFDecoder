@@ -10,7 +10,7 @@
         "ext-mbstring": "*"
     },
     "require-dev": {
-        "overtrue/phplint": "~9.7.3",
+        "overtrue/phplint": "~9.7.3 || ~9.8.0",
         "phpunit/phpunit": "^11.0"
     },
     "config": {
