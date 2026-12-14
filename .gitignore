@@ -1,1 +1,3 @@
 /vendor
+.phplint.cache/
+.phpunit.cache/
