@@ -22,6 +22,10 @@ require 'constants.php';
 
 class TNEFAttachment
 {
+   /**
+    * Nested attachments deeper than this are not decoded.
+    */
+   const MAX_NESTING_DEPTH = 4;
 
    var $debug;
    var $validateChecksum;
@@ -32,6 +36,19 @@ class TNEFAttachment
    var $current_receiver;
     var $body;
 
+   /**
+    * Nesting level of this attachment, 0 for the top-level one.
+    */
+   private $depth = 0;
+
+   /**
+    * Shared with all nested attachments of the same top-level instance.
+    *
+    * @var TNEFDecodeBudget
+    * @see TNEFDecodeBudget
+    */
+   private $budget;
+
    function __construct($debug = false, $validateChecksum = false)
    {
        $this->debug = $debug;
@@ -40,6 +57,7 @@ class TNEFAttachment
        $this->attachments = array();
        $this->mailinfo = new TNEFMailinfo();
        $this->body = [];
+       $this->budget = new TNEFDecodeBudget();
    }
 
    /**
@@ -59,17 +77,10 @@ class TNEFAttachment
       {
          $this->files_nested = array();
 
+         $this->addFiles($this->files_nested, $this->files);
          $num_attach = count($this->attachments);
-         if ($num_attach > 0)
-         {
-            for ($cnt = 0; $cnt < $num_attach; $cnt++)
-            {
-               $this->addFiles($this->files_nested, $this->files);
-               $this->addFiles($this->files_nested, $this->attachments[$cnt]->getFilesNested());
-            }
-         }
-         else
-            $this->addFiles($this->files_nested, $this->files);
+         for ($cnt = 0; $cnt < $num_attach; $cnt++)
+            $this->addFiles($this->files_nested, $this->attachments[$cnt]->getFilesNested());
       }
 
       return $this->files_nested;
@@ -161,10 +172,12 @@ class TNEFAttachment
    {
       $attribute = tnef_geti32($buffer);     // attribute if
       $length = tnef_geti32($buffer);        // length
+      if ($attribute === null || $length === null)
+         return;                             // truncated attribute header
       $value = tnef_getx($length, $buffer);  // data
       $checksumAtt = tnef_geti16($buffer);   // checksum
       if ($value !== null && $this->validateChecksum) {
-         $checksum = array_sum(unpack('C*', $value)) & 0xFFFF;
+         $checksum = tnef_checksum($value);
          if ($checksum !== $checksumAtt) {
             throw new \Exception('Checksums do not match');
          }
@@ -173,6 +186,13 @@ class TNEFAttachment
       switch($attribute)
       {
          case TNEF_ARENDDATA:                   // marks start of new attachment
+            if (!$this->budget->take())
+            {
+               if ($this->debug)
+                  tnef_log("Too many items in TNEF data. Skipping Attachment.");
+               $this->current_receiver = null;
+               break;
+            }
             if ($this->debug)
                tnef_log("Creating new File for Attachment");
             $this->current_receiver = new TNEFFile($this->debug);
@@ -195,6 +215,13 @@ class TNEFAttachment
             $value = substr($value, 0, $length - 1);
             if ($value == 'IPM.Contact')
             {
+               if (!$this->budget->take())
+               {
+                  if ($this->debug)
+                     tnef_log("Too many items in TNEF data. Skipping vCard Attachment.");
+                  $this->current_receiver = null;
+                  break;
+               }
                if ($this->debug)
                   tnef_log("Creating vCard Attachment");
                $this->current_receiver = new TNEFvCard($this->debug);
@@ -287,8 +314,13 @@ class TNEFAttachment
 
             case TNEF_MAPI_INT:
             case TNEF_MAPI_BOOLEAN:
+               // the declared count is not trusted, stop at the end of the data
                for ($cnt = 0; $cnt < $num_multivalues; $cnt++)
+               {
                   $value = tnef_geti32($buffer);
+                  if ($value === null)
+                     break;
+               }
                break;
 
             case TNEF_MAPI_FLOAT:
@@ -346,10 +378,24 @@ class TNEFAttachment
          switch ($attr_name)
          {
              case TNEF_MAPI_ATTACH_DATA:
+                 if ($this->depth >= self::MAX_NESTING_DEPTH)
+                 {
+                     if ($this->debug)
+                         tnef_log("MAPI Nested attachment is nested too deep. Skipping it.");
+                     break;
+                 }
+                 if (!$this->budget->take())
+                 {
+                     if ($this->debug)
+                         tnef_log("Too many items in TNEF data. Skipping nested attachment.");
+                     break;
+                 }
                  if ($this->debug)
                      tnef_log("MAPI Found nested attachment. Processing new one.");
                  $value = substr($value, 16); // skip the next 16 bytes (unknown data)
                  $att = new TNEFAttachment($this->debug, $this->validateChecksum);
+                 $att->depth = $this->depth + 1;
+                 $att->budget = $this->budget;
                  $att->decodeTnef($value);
                  $this->attachments[] = $att;
                  if ($this->debug)
@@ -357,12 +403,24 @@ class TNEFAttachment
                  break;
 
              case TNEF_MAPI_RTF_COMPRESSED:
+                 if (!$this->budget->take())
+                 {
+                     if ($this->debug)
+                         tnef_log("Too many items in TNEF data. Skipping Compressed RTF Attachment.");
+                     break;
+                 }
                  if ($this->debug)
                      tnef_log("MAPI Found Compressed RTF Attachment.");
-                 $this->files[] = new TNEFFileRTF($this->debug, $value);
+                 $this->files[] = new TNEFFileRTF($this->debug, $value, $this->budget);
                  break;
              case TNEF_MAPI_BODY:
              case TNEF_MAPI_BODY_HTML:
+                 if (!$this->budget->take())
+                 {
+                     if ($this->debug)
+                         tnef_log("Too many items in TNEF data. Skipping body.");
+                     break;
+                 }
                  $result = [];
                  $result['type'] = 'text';
                  $result['subtype'] = $attr_name == TNEF_MAPI_BODY ? 'plain' : 'html';
