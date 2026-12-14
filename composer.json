@@ -10,8 +10,13 @@
         "ext-mbstring": "*"
     },
     "require-dev": {
-        "overtrue/phplint": "^9.5",
+        "overtrue/phplint": "~9.7.3",
         "phpunit/phpunit": "^11.0"
+    },
+    "config": {
+        "platform": {
+            "php": "8.3"
+        }
     },
     "autoload": {
         "psr-4": {
