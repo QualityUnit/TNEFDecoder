@@ -1,0 +1,8 @@
+# Shared by phplint 9.x (CI on latest PHP) and 3.x (CI on PHP 7.1).
+path: ./
+exclude:
+  - vendor
+# phplint 9.8 always adds an APCu cache unless caching is off ("never"),
+# and fails without the APCu extension. phplint 3.x ignores this key.
+cache-adapter:
+  - never

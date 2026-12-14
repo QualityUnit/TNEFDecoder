@@ -14,6 +14,6 @@ jobs:
           key: ${{ runner.OS }}-build-${{ hashFiles('**/composer.lock') }}
       - uses: php-actions/composer@v6
       - name: PHP Lint
-        run: vendor/bin/phplint --exclude=vendor
+        run: vendor/bin/phplint lint
       - name: PHP Unit
         run: vendor/phpunit/phpunit/phpunit -c phpunit.xml
