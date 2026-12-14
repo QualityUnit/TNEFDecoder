@@ -27,9 +27,17 @@ class TNEFBuffer
       $this->offset = 0;
    }
 
+   /**
+    * Reads the next bytes and moves the offset past them.
+    *
+    * @param int $numBytes The number of bytes to read
+    *
+    * @return string|null The bytes, or NULL when fewer bytes are left or the
+    *                     number is negative. The offset then moves to the end.
+    */
    function getBytes(int $numBytes)
    {
-      if ($this->getRemainingBytes() < $numBytes) {
+      if ($numBytes < 0 || $this->getRemainingBytes() < $numBytes) {
          $this->offset = strlen($this->data);
          return null;
       }

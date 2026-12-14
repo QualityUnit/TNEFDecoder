@@ -63,6 +63,28 @@ function extension_to_mime($extension)
 
 
 /**
+  * Calculates the TNEF attribute checksum: the sum of all bytes modulo 65536
+  *
+  * Counts byte values instead of unpacking the data into an array, so memory
+  * use does not grow with the length of the data.
+  *
+  * @param string $data The attribute data
+  *
+  * @return int The checksum
+  *
+  */
+function tnef_checksum($data)
+{
+   $sum = 0;
+   foreach (count_chars($data, 1) as $byte => $count)
+      $sum = ($sum + $byte * $count) & 0xFFFF;
+
+   return $sum;
+}
+
+
+
+/**
   * TNEF decoding helper function
   *
   */
